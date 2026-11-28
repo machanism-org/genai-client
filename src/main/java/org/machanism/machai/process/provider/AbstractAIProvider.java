@@ -262,11 +262,13 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 			}
 			return result;
 
-		} catch (Exception e) {
-			if (e instanceof SpecialException) {
-				throw (SpecialException) e;
-			}
+		} catch (ErrorResultException e) {
+			throw (ErrorResultException) e;
 
+		} catch (SpecialException e) {
+			throw (SpecialException) e;
+
+		} catch (Exception e) {
 			if (!isErrorHandling()) {
 				throw new SpecialException(e);
 			}

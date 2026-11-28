@@ -24,6 +24,7 @@ import org.machanism.macha.core.commons.configurator.Configurator;
 import org.machanism.machai.process.provider.ProcessProvider;
 import org.machanism.machai.process.provider.ToolLogger;
 import org.machanism.machai.process.provider.ToolLogger.Type;
+import org.machanism.machai.process.tools.ErrorResultException;
 import org.machanism.machai.process.tools.FunctionTools;
 import org.machanism.machai.process.tools.Param;
 import org.machanism.machai.process.tools.ParamDescriptor;
@@ -256,11 +257,11 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 		try {
 			return tool.apply(params, projectDir, getConfigurator());
 
+		} catch (ErrorResultException e) {
+			throw e;
+		} catch (SpecialException e) {
+			throw e;
 		} catch (Exception e) {
-			if (e instanceof SpecialException) {
-				throw (SpecialException) e;
-			}
-
 			if (!isErrorHandling()) {
 				throw new SpecialException(e);
 			}
@@ -665,11 +666,11 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 					}
 					throw new IllegalArgumentException(targetException);
 				}
+			} catch (RuntimeException e) {
+				toolLogger.logError(name, dir, e);
+				throw e;
 			} catch (Exception e) {
 				toolLogger.logError(name, dir, e);
-				if (e instanceof RuntimeException) {
-					throw (RuntimeException) e;
-				}
 				throw new IllegalArgumentException(e);
 			}
 
