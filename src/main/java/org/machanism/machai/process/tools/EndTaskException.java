@@ -30,4 +30,8 @@ public class EndTaskException extends ToolException {
 	public EndTaskException(String message) {
 		super(message);
 	}
+
+	public EndTaskException() {
+		super("Operation cancelled by user.");
+	}
 }
