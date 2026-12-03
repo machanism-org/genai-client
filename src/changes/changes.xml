@@ -3,6 +3,11 @@
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/changes/2.0.0 https://maven.apache.org/xsd/changes-2.0.0.xsd">
   <body>
+    <release version="1.5.0" date="2026-12-03" description="Allows tasks to end without a message, preserves tool error results, and aligns provider SDK dependencies.">
+      <action dev="dev" type="add">Task Handling: Added a no-argument EndTaskException constructor for ending tasks without a detail message.</action>
+      <action dev="dev" type="fix">AI Providers: Preserved ErrorResultException propagation during tool execution across abstract provider implementations.</action>
+      <action dev="dev" type="update">AI Providers: Pinned the OpenAI Java SDK to 4.19.0 and the Anthropic Java SDK to 2.32.0.</action>
+    </release>
     <release version="1.4.3" date="2026-11-09" description="Improves AI provider error handling and reliability when processing tool parameters and results.">
       <action dev="dev" type="fix">AI Providers: Improved exception handling and error reporting during tool execution.</action>
       <action dev="dev" type="fix">Parameter Processing: Preserved structured provider parameters and improved conversion of array, collection, and typed values.</action>
