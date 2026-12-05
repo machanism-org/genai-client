@@ -1,7 +1,6 @@
 package org.machanism.machai.process.provider;
 
 import java.io.File;
-import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -242,8 +241,16 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 	}
 
 	/**
-	 * Safely invokes a tool function and converts {@link IOException}s into a
+	 * Safely invokes a tool function and converts recoverable failures into a
 	 * textual error payload suitable for the model conversation.
+	 * <p>
+	 * {@link ErrorResultException} and {@link SpecialException} are always
+	 * propagated. Any other exception is returned as an error message prefixed
+	 * with {@link #ERROR_TOOL_RESULT_PREFIX} when error handling is enabled, and
+	 * rethrown wrapped in a {@link SpecialException} when it is disabled. When
+	 * error handling is disabled, a {@link CommandResult} with a non-zero exit
+	 * code is also reported as an {@link ErrorResultException}.
+	 * </p>
 	 *
 	 * @param name       tool name
 	 * @param tool       tool handler
@@ -262,11 +269,8 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 			}
 			return result;
 
-		} catch (ErrorResultException e) {
-			throw (ErrorResultException) e;
-
-		} catch (SpecialException e) {
-			throw (SpecialException) e;
+		} catch (ErrorResultException | SpecialException e) {
+			throw e;
 
 		} catch (Exception e) {
 			if (!isErrorHandling()) {
@@ -304,9 +308,6 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 
 	/**
 	 * Sets the timeout value used by provider client creation.
-	 * <p>
-	 * The second parameter is unused and retained only for API compatibility.
-	 * </p>
 	 *
 	 * @param timeout timeout in seconds; use {@code 0} to use SDK defaults
 	 */
@@ -680,11 +681,7 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 						throw (RuntimeException) targetException;
 					}
 
-					if (targetException instanceof RuntimeException) {
-						throw e;
-					} else {
-						throw new IllegalArgumentException(targetException);
-					}
+					throw new IllegalArgumentException(targetException);
 				}
 			}
 
@@ -803,15 +800,14 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 	 *         not found
 	 */
 	private <T> T getParamByType(Class<T> type, Object[] paramsByType) {
-		T value = null;
 		if (paramsByType != null) {
 			for (Object object : paramsByType) {
-				if (object != null && type.isInstance(object)) {
-					value = type.cast(object);
+				if (type.isInstance(object)) {
+					return type.cast(object);
 				}
 			}
 		}
-		return value;
+		return null;
 	}
 
 	/**
@@ -890,9 +886,8 @@ public abstract class AbstractAIProvider implements ProcessProvider {
 	 * Configures how runtime tool errors are handled by the invocation logic.
 	 * <p>
 	 * Use this setter to toggle between conversational error recovery and strict,
-	 * fail-fast exception repor\ting.
+	 * fail-fast exception reporting.
 	 * </p>
-	 * \
 	 * <h4>Behavior Summary:</h4>
 	 * <ul>
 	 * <li>{@code setErrorHandling(true)} (Default): Captures all standard runtime
