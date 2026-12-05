@@ -21,6 +21,7 @@ import org.machanism.machai.process.manager.UsageStatistics;
 import org.machanism.machai.process.provider.AbstractAIProvider;
 import org.machanism.machai.process.provider.EmbeddingProvider;
 import org.machanism.machai.process.provider.ProcessProvider;
+import org.machanism.machai.process.tools.EndTaskException;
 import org.machanism.machai.process.tools.ParamDescriptor;
 import org.machanism.machai.process.tools.ToolFunction;
 import org.slf4j.Logger;
@@ -552,7 +553,7 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 		if (StringUtils.isBlank(getModel())) {
 			ModelService models = client.models();
 			List<String> items = models.list().items().stream().map(Model::id).collect(Collectors.toList());
-			throw new IllegalArgumentException(
+			throw new EndTaskException(
 					"LLM Model name is required. Model list: " + StringUtils.join(items, ", "));
 		}
 		return client;
