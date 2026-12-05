@@ -3,7 +3,7 @@
   "id": "org.machanism.machai:genai-client:1.5.0",
   "name": "org.machanism.machai:genai-client",
   "version": "1.5.0",
-  "description": "GenAI Client is a Java library in the Machanism ecosystem that provides a provider-neutral API for generative AI and embedding workflows. It resolves provider/model identifiers such as OpenAI:gpt-4o-mini, initializes provider implementations, manages prompts and instructions, executes model requests, and records token usage. Supported integrations include OpenAI-compatible services, Anthropic Claude, EPAM CodeMie, local host-managed Tools, and a no-op None provider. The library supports Java functional tools through ServiceLoader and annotations, optional OpenAI web search and MCP server tools, embedding providers, configuration-driven endpoints and credentials, project-directory context, and usage statistics. It is useful for Java applications implementing AI-assisted workflows, tool orchestration, semantic search, and content generation. The artifact is built for Java 8 bytecode and is published as a Maven library.",
+  "description": "GenAI Client is a Maven Java library for provider-independent generative AI, conversational prompt execution, function calling, and embedding workflows in Machai applications. ProcessProviderManager resolves Provider:Model identifiers and initializes reflective provider implementations through the Machanism Configurator contract. OpenAIProvider adapts the OpenAI Responses and Embeddings APIs, including iterative local function calls, optional native web search, and remote Model Context Protocol server tools. AnthropicProvider adapts Claude Beta Messages, local tool-use loops, web search, MCP forwarding, and ephemeral prompt-cache metadata on the final local tool. EPAM CodeMie integration authenticates through OpenID Connect using password or client-credentials grants and delegates supported model families to OpenAI-compatible or Anthropic transports. Tools:yaml executes host functions locally from structured YAML without an external model; None provides silent or logging-only no-op execution. FunctionTools bundles expose public annotated Java methods as tools, prompts, and resources through ServiceLoader, with parameter metadata, application compatibility exclusions, regular-expression tool filters, argument conversion, and project-directory context injection. ToolFunction enables direct Jackson JsonNode callbacks for structured inputs, while tool failure contracts support conversational recovery or deliberate propagation. Prompt and resource availability depends on concrete provider hooks. Usage and UsageStatistics record and aggregate input, cached-input, and output tokens by exact model identifier. The library supports semantic retrieval pipelines, content generation, controlled project automation, custom Java capability bundles, and provider adapters for logging and metrics; it does not provide a vector database or automatic adapter retries. Provider instances retain mutable state and require external synchronization if shared concurrently. The build targets Java 8 bytecode; applications must also satisfy the runtime requirements of their selected transitive provider SDKs.",
   "authors": [
     {
       "name": "Viktor Tovstyi",
@@ -22,6 +22,10 @@
       "Semantic search",
       "Function calling and tool orchestration",
       "Prompt management",
+      "Model Context Protocol tool integration",
+      "Web-assisted AI generation",
+      "OAuth 2.0 and OpenID Connect AI gateway authentication",
+      "Token usage accounting",
       "Application integration"
     ],
     "languages": [
@@ -43,6 +47,9 @@
       "Provider-independent model access",
       "Local function-tool orchestration",
       "Embedding-based retrieval and semantic search",
+      "ServiceLoader-discovered Java capability bundles",
+      "Structured YAML invocation without external AI requests",
+      "Remote MCP tools and provider-native web search",
       "Applications integrating OpenAI, Anthropic, or CodeMie"
     ],
     "targetEnvironment": [
@@ -105,6 +112,66 @@
       ]
     },
     {
+      "name": "Execute accumulated conversational prompts",
+      "package": "org.machanism.machai.process.provider",
+      "signature": "public java.lang.String perform()",
+      "description": "ProcessProvider.perform executes accumulated instructions and prompts using the initialized concrete provider. OpenAI and Anthropic can invoke registered local tools and submit their outputs in follow-up requests. Clear conversation inputs before starting an independent task; for these cloud providers clear preserves registered tools, system instructions, web-search settings, and MCP settings. Tools:yaml instead interprets the final prompt as a local tool invocation, and None returns null.",
+      "examples": [
+        {
+          "snippet": "org.machanism.machai.process.provider.ProcessProvider provider = org.machanism.machai.process.manager.ProcessProviderManager.getProvider(\"OpenAI:gpt-4o-mini\", configurator);\nprovider.instructions(\"Summarize build failures without inventing missing details.\");\nprovider.prompt(\"Build failed: missing dependency org.example:widget:1.0. Suggest diagnostic steps.\");\njava.lang.String response = provider.perform();\njava.lang.System.out.println(response);\nprovider.clear();",
+          "description": "Use an application-supplied org.machanism.macha.core.commons.configurator.Configurator containing OPENAI_API_KEY to request actionable build diagnostics, consume the textual response, and clear conversation inputs."
+        }
+      ]
+    },
+    {
+      "name": "Generate text embedding vectors",
+      "package": "org.machanism.machai.process.provider",
+      "signature": "public java.util.List<java.lang.Double> embedding(java.lang.String text, long dimensions)",
+      "description": "EmbeddingProvider.embedding generates a numeric vector for supplied text. Requested dimensions are provider- and model-specific. OpenAI and compatible CodeMie embedding models can be initialized separately from chat providers. Persist vectors and implement similarity search in the application's own retrieval store; this artifact does not supply that store.",
+      "examples": [
+        {
+          "snippet": "org.machanism.machai.process.provider.EmbeddingProvider provider = org.machanism.machai.process.manager.ProcessProviderManager.getEmbeddingProvider(\"OpenAI:text-embedding-3-small\", configurator);\njava.util.List<java.lang.Double> vector = provider.embedding(\"Maven build and Java functional tool integration\", 1536L);\njava.lang.System.out.println(vector.size());",
+          "description": "Generate a document vector with a model supporting the selected dimension count. Use the same embedding model and dimensions for query vectors and stored document vectors."
+        }
+      ]
+    },
+    {
+      "name": "Invoke a provider-neutral structured callback",
+      "package": "org.machanism.machai.process.tools",
+      "signature": "public java.lang.Object apply(com.fasterxml.jackson.databind.JsonNode params, java.lang.Object... paramsByType) throws java.lang.Exception",
+      "description": "ToolFunction is a functional interface accepting the original parsed JSON argument tree and optional runtime context objects such as java.io.File and Configurator. Implement it with a lambda or method reference when nested object or array arguments need direct handling rather than annotation-based argument conversion. SESSION_ID_PARAM_NAME is request.session.id. The callback returns a string or a value that provider code can serialize; it can declare checked failures.",
+      "examples": [
+        {
+          "snippet": "org.machanism.machai.process.tools.ToolFunction callback = (params, context) -> params.path(\"document\").path(\"title\").asText();\ncom.fasterxml.jackson.databind.JsonNode arguments = new com.fasterxml.jackson.databind.ObjectMapper().readTree(\"{\\\"document\\\":{\\\"title\\\":\\\"Build guide\\\"}}\");\njava.lang.Object result = callback.apply(arguments, new java.io.File(\".\"));\njava.lang.System.out.println(result);",
+          "description": "In code that handles java.lang.Exception, parse nested JSON and directly invoke a lambda callback to obtain Build guide. Register callbacks with a concrete provider subclass's protected registration hook when model-driven invocation is needed."
+        }
+      ]
+    },
+    {
+      "name": "Configure provider-native OpenAI web search",
+      "package": "org.machanism.machai.genai.provider",
+      "signature": "protected void addWebSearch(java.lang.String type, java.lang.String city, java.lang.String country, java.lang.String region)",
+      "description": "OpenAIProvider registers native web search through the protected hook during initialization when WebSearchTool.type is configured. The default alias maps to web-search-preview, with optional approximate city, country, and region hints. Configure the public lifecycle rather than invoking this protected hook from application code. The selected model and endpoint must support the native tool.",
+      "examples": [
+        {
+          "snippet": "WebSearchTool.type=default\nWebSearchTool.city=Prague\nWebSearchTool.country=CZ\nWebSearchTool.region=Prague",
+          "description": "Populate these properties in the same application Configurator as OPENAI_API_KEY before resolving OpenAI:gpt-4o-mini. Add a prompt requiring current information and call perform. Do not use OpenAIProvider.getToolNames after registering non-function native tool entries, because its current implementation assumes function entries."
+        }
+      ]
+    },
+    {
+      "name": "Register remote OpenAI MCP server tools",
+      "package": "org.machanism.machai.genai.provider",
+      "signature": "protected void addMcpServer(java.lang.String name, java.lang.String url, java.lang.String authorization, java.lang.String description)",
+      "description": "OpenAIProvider's initialization hook maps MCP.name to serverLabel, MCP.url to serverUrl, and optionally supplies description and authorization unchanged. Configure MCP followed by MCP_1 and contiguous numbered groups; MCP and MCP_1 are always evaluated, while subsequent groups require the preceding numbered URL. A name triggers registration, but a valid URL is required by the backend. Applications configure these properties before initialization rather than directly calling this protected method.",
+      "examples": [
+        {
+          "snippet": "MCP.name=project_docs\nMCP.url=https://example.org/mcp\nMCP.description=Project documentation tools",
+          "description": "Replace the example endpoint with a reachable MCP service, populate the application Configurator before provider initialization, and securely provide MCP.authorization if the service requires it. Ask the provider to retrieve project documentation and invoke perform. The backend receives the authorization value without a constructed Bearer prefix."
+        }
+      ]
+    },
+    {
       "name": "Record and report model token usage",
       "package": "org.machanism.machai.process.manager",
       "signature": "public static void addUsage(java.lang.String model, org.machanism.machai.process.manager.Usage usage)",
@@ -160,7 +227,7 @@
       "name": "org.machanism.machai.process.tools.ToolFunction",
       "package": "org.machanism.machai.process.tools",
       "type": "interface",
-      "description": "Callback contract for invoking a registered tool with Jackson JSON parameters and optional runtime context objects."
+      "description": "Functional callback contract for invoking a registered tool with original Jackson JSON parameters and optional runtime context objects. Its apply method returns java.lang.Object and throws java.lang.Exception; SESSION_ID_PARAM_NAME is request.session.id. Implementations can be lambdas or method references."
     }
   ],
   "examples": [
@@ -221,7 +288,39 @@
     },
     {
       "title": "Initialize an embedding provider for semantic retrieval",
-      "description": "Resolve OpenAI:text-embedding-3-small with ProcessProviderManager.getEmbeddingProvider, submit application text through the embedding provider API, and store the resulting vectors in the application's chosen retrieval index for later similarity search."
+      "description": "Resolve OpenAI:text-embedding-3-small with ProcessProviderManager.getEmbeddingProvider, submit application text through the embedding provider API, and store the resulting vectors in the application's chosen retrieval index for later similarity search.",
+      "steps": [
+        "Add org.machanism.machai:genai-client:1.5.0 to the application pom.xml.",
+        "Supply OPENAI_API_KEY securely through the application's org.machanism.macha.core.commons.configurator.Configurator.",
+        "Resolve the embedding provider and generate both document and query vectors with the same model and dimensions.",
+        "Store document identifiers and vectors in an application-owned vector index and use its similarity-search API to retrieve matching documents."
+      ],
+      "javaSnippet": "org.machanism.machai.process.provider.EmbeddingProvider provider = org.machanism.machai.process.manager.ProcessProviderManager.getEmbeddingProvider(\"OpenAI:text-embedding-3-small\", configurator);\njava.util.List<java.lang.Double> documentVector = provider.embedding(\"Configure Java tools through ServiceLoader\", 1536L);\njava.util.List<java.lang.Double> queryVector = provider.embedding(\"How do I discover Java function tools?\", 1536L);"
+    },
+    {
+      "title": "Execute a custom Java tool locally with Tools:yaml",
+      "description": "Invoke a controlled host-side capability without any external AI request or credential. This example uses annotation-based registration directly, so it does not require a service descriptor. The supplied configurator is an application-owned org.machanism.macha.core.commons.configurator.Configurator; no external endpoint keys are required.",
+      "steps": [
+        "Install the library by adding the Maven dependency below to the application pom.xml.",
+        "Create src/main/java/com/example/tools/ProjectTools.java using the bundle snippet below. The annotated public method exposes a stable tool name and an explicitly named text parameter.",
+        "Resolve Tools:yaml with the application's Configurator, set the project directory to the current project root, and register the bundle before execution.",
+        "Submit the YAML descriptor as the final prompt and call perform. The result is Topic: Maven build; unknown tool names or execution failures propagate rather than triggering model recovery.",
+        "For automatic discovery instead, put com.example.tools.ProjectTools in src/main/resources/META-INF/services/org.machanism.machai.process.tools.FunctionTools and apply FunctionToolsLoader after initialization. Publish the implementation in only one descriptor to avoid duplicate discovery."
+      ],
+      "mavenXml": "<dependency>\n  <groupId>org.machanism.machai</groupId>\n  <artifactId>genai-client</artifactId>\n  <version>1.5.0</version>\n</dependency>",
+      "bundleSnippet": "package com.example.tools;\npublic final class ProjectTools implements org.machanism.machai.process.tools.FunctionTools {\n    @org.machanism.machai.process.tools.Tool(name = \"project_summary\", description = \"Format a project topic.\")\n    public java.lang.String summarize(@org.machanism.machai.process.tools.Param(name = \"topic\", description = \"Project topic\") java.lang.String topic) {\n        return \"Topic: \" + topic;\n    }\n}",
+      "javaSnippet": "org.machanism.machai.process.provider.ProcessProvider provider = org.machanism.machai.process.manager.ProcessProviderManager.getProvider(\"Tools:yaml\", configurator);\nprovider.setProjectDir(new java.io.File(\".\"));\nprovider.addTools(new com.example.tools.ProjectTools(), null);\nprovider.prompt(\"tool: project_summary\\nparams:\\n  topic: Maven build\");\njava.lang.String result = provider.perform();\njava.lang.System.out.println(result);"
+    },
+    {
+      "title": "Authenticate and route an EPAM CodeMie model",
+      "description": "Use the same Maven dependency and provider lifecycle with CodeMie rather than directly supplying vendor API credentials.",
+      "steps": [
+        "Add org.machanism.machai:genai-client:1.5.0 to the application pom.xml.",
+        "Populate GENAI_USERNAME and GENAI_PASSWORD securely in the application Configurator. A username containing @ selects the password grant; another username is treated as a client ID for the client-credentials grant. AUTH_URL optionally overrides the token endpoint.",
+        "Resolve CodeMie:gpt-4o-mini for OpenAI-compatible delegation or a supported CodeMie:claude- model identifier for Anthropic delegation. The gateway supplies the delegated base URL and refreshes bearer credentials.",
+        "Submit project text using prompt, invoke perform, consume the response, and clear conversation inputs when starting an independent task."
+      ],
+      "javaSnippet": "org.machanism.machai.process.provider.ProcessProvider provider = org.machanism.machai.process.manager.ProcessProviderManager.getProvider(\"CodeMie:gpt-4o-mini\", configurator);\nprovider.prompt(\"Explain how Maven ServiceLoader descriptors enable modular Java tools.\");\njava.lang.String response = provider.perform();\njava.lang.System.out.println(response);\nprovider.clear();"
     }
   ],
   "dependencies": [
@@ -237,7 +336,7 @@
   ],
   "location": {
     "repositoryType": "Maven",
-    "repositoryUrl": "https://central.sonatype.com/artifact/org.machanism.machai/genai-client",
+    "repositoryUrl": "https://repo1.maven.org/maven2/",
     "coordinates": {
       "group": "org.machanism.machai",
       "artifactId": "genai-client",
