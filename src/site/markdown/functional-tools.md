@@ -175,7 +175,7 @@ Java parameter types are mapped to JSON schema types through the provider type c
 - `JsonNode` and `Map` to `object`,
 - `List` to `array`.
 
-These are schema mappings, not a guarantee of arbitrary nested JSON support. The shared invocation code converts JSON arrays to lists of text values and other nodes through `asText()`. In particular, native JSON object arguments do not reach `Map` or `JsonNode` parameters intact. For complex inputs, use a documented JSON-encoded string or a programmatic `ToolFunction` that reads the original `JsonNode`. Test actual invocation as well as schema generation.
+These are schema mappings, not a guarantee of arbitrary nested JSON support. During annotation-based invocation the shared code reads each argument with Jackson's `JsonNode.asText()` and then converts that string to the Java type. Native JSON arrays and objects therefore are not passed intact to `List`, `Map`, or `JsonNode` parameters. For complex inputs, accept a string containing documented JSON and parse it in the tool, or register a programmatic `ToolFunction` that reads the original `JsonNode`. Test actual invocation as well as schema generation.
 
 #### Additional injections
 
@@ -234,11 +234,11 @@ When `FunctionToolsLoader.applyTools(...)` finds a compatible bundle, it passes 
 
 ### `ToolException`
 
-`ToolException` is the common unchecked exception base for tool-related exceptions in this package. It adds no special provider behavior by itself: the normal tool safety wrapper treats it like another runtime failure unless it is a `SpecialException`.
+`ToolException` is the common unchecked exception base for tool-related exceptions in this package. It adds no special provider behavior by itself: ordinary instances are handled like other runtime failures by the safety wrapper. `SpecialException` and `ErrorResultException` are exceptions because the wrapper explicitly rethrows both.
 
 ### `ErrorResultException`
 
-`ErrorResultException` extends `ToolException` and carries error details in its exception message. An object passed to its constructor is serialized as JSON; a string is used as-is. The overload accepting an `Exception` includes both the underlying error and serialized details. The normal safety wrapper adds its own error prefix, so this exception does not yield a standalone JSON error payload; return a structured value normally when the caller must parse structured output.
+`ErrorResultException` extends `ToolException` and carries error details in its exception message. An object passed to its constructor is serialized as JSON; a string is used as-is. The overload accepting an `Exception` includes both the underlying error and serialized details. The shared provider safety wrapper explicitly rethrows this exception rather than converting it to the usual conversational error result. If the caller needs a parseable structured result, return that structure normally instead of throwing this exception.
 
 ### `ToolExecutionException`
 
@@ -246,7 +246,7 @@ When `FunctionToolsLoader.applyTools(...)` finds a compatible bundle, it passes 
 
 ### `SpecialException`
 
-`SpecialException` signals a deliberate, non-recoverable tool condition. Provider safety handling rethrows it instead of converting it into normal conversational error text, so use it only when ordinary tool failure recovery should be bypassed. This is specifically recognized by the provider wrapper; other unchecked exceptions (including `ToolException`) are handled as ordinary failures.
+`SpecialException` signals a deliberate, non-recoverable tool condition. Provider safety handling rethrows it instead of converting it into normal conversational error text, so use it only when ordinary tool failure recovery should be bypassed. The wrapper also explicitly rethrows `ErrorResultException`; other exceptions, including ordinary `ToolException` instances, are handled as conversational failures when error handling is enabled.
 
 ### `EndTaskException`
 
@@ -372,7 +372,7 @@ This means a custom tool method can combine model-supplied arguments with applic
 
 ## OpenAI-specific functional tools
 
-`OpenAIProvider` (`src/main/java/org/machanism/machai/genai/provider/OpenAIProvider.java`) adds two provider-native tool types in addition to host-managed Java tools. The provider stores all of these definitions in its internal tool map. Its current `getToolNames()` implementation assumes every map entry is a function tool, so callers should not use that method after registering web-search or MCP entries unless the provider implementation is updated to filter non-function tools first.
+`OpenAIProvider` (`src/main/java/org/machanism/machai/genai/provider/OpenAIProvider.java`) adds two provider-native tool types in addition to host-managed Java tools. The provider stores these definitions in its internal tool map. Its `getToolNames()` method filters out non-function entries, so it reports registered Java function-tool names and omits web-search and MCP tools.
 
 - built-in OpenAI web search,
 - MCP server tools.
@@ -573,7 +573,7 @@ When the model calls a host-managed function tool in `OpenAIProvider`:
 
 If JSON argument parsing fails, the provider logs the parsing failure and returns the exception text as the function output, allowing the model conversation to continue.
 
-For annotation-based tools, a `null` return value (including a `void` method result) does not produce a function-output item in this implementation. The same is true for a programmatic callback returning `null`; return an explicit result instead.
+If a tool handler returns `null` (including a `void` method result), `OpenAIProvider` supplies `true` as the function output so the Responses API still receives a matching output item. Prefer returning a meaningful result when the model needs information about the operation.
 
 ## How to create a custom functional tool
 
@@ -660,7 +660,7 @@ When creating a custom tool, follow these recommendations:
 
 ### Step 6: Handle failures intentionally
 
-Throw an exception when the requested operation cannot be completed. With the default provider error handling enabled, ordinary failures are converted into a model-visible error result, allowing the model to adjust its next call. Use `ToolExecutionException` to make an expected execution failure explicit, or `ErrorResultException` to include serialized JSON details in the exception message. The shared safety wrapper prefixes that message with error text, so the overall function output is not a standalone JSON error object. Return a structured object normally if consumers need directly parseable error data. Reserve `SpecialException` for a deliberate control-flow condition that must bypass normal conversational error handling.
+Throw an exception when the requested operation cannot be completed. With the default provider error handling enabled, ordinary failures are converted into a model-visible error result, allowing the model to adjust its next call. Use `ToolExecutionException` to make an expected execution failure explicit. `ErrorResultException` includes serialized JSON details in its exception message, but the shared safety wrapper rethrows it rather than returning that message conversationally; return a structured object normally if consumers need directly parseable error data. Reserve `SpecialException` for a deliberate control-flow condition that must bypass normal conversational error handling.
 
 ### Step 7: Restrict the tool when necessary
 

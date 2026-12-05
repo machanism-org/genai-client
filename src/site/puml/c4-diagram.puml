@@ -31,19 +31,20 @@ Container_Boundary(genaiClient, "Machai GenAI Client Library (embedded in the ho
     }
 
     Boundary(providerImplementations, "Provider Implementations") {
-        Component(baseProvider, "AbstractAIProvider", "Java abstract class (process.provider)", "Shared provider configuration and lifecycle, web-search and MCP bootstrap, reflective capability registration, argument conversion, callback handling, and tool-error handling.")
-        Component(openaiProvider, "OpenAIProvider", "Java component", "Uses the OpenAI-compatible Responses and Embeddings APIs; supports local tools, web search, MCP, and token-usage tracking.")
-        Component(anthropicProvider, "AnthropicProvider", "Java component", "Uses the Anthropic Messages API; supports local tool execution, web search, MCP, and token-usage tracking.")
-        Component(codeMieProvider, "CodeMieProvider", "Java adapter and EmbeddingProvider", "Obtains OIDC access tokens, configures the CodeMie gateway, and delegates chat or embedding requests through compatible provider extensions.")
-        Component(toolsProvider, "ToolsProvider", "Java component", "Executes a registered local tool from a YAML tool-call description.")
-        Component(noneProvider, "NoneProvider", "Java component", "No-op provider for disabled processing and tests.")
+        Component(genaiBaseProvider, "genai.provider.AbstractAIProvider", "Java abstract class", "Shared GenAI provider configuration, web-search and MCP setup, reflective capability registration, argument conversion, callback handling, and tool-error handling.")
+        Component(processBaseProvider, "process.provider.AbstractAIProvider", "Java abstract class", "Shared provider configuration and tool registration/execution base used by the YAML tools provider.")
+        Component(openaiProvider, "OpenAIProvider", "Java component; ProcessProvider and EmbeddingProvider", "Uses the OpenAI-compatible Responses and Embeddings APIs; supports local function tools, web search, MCP, and token-usage tracking.")
+        Component(anthropicProvider, "AnthropicProvider", "Java component; ProcessProvider", "Uses the Anthropic Messages API; supports local tool execution, web search, MCP, and token-usage tracking.")
+        Component(codeMieProvider, "CodeMieProvider", "Java adapter and EmbeddingProvider", "Obtains OIDC access tokens, configures the CodeMie gateway, and delegates chat or embedding requests through OpenAI- or Anthropic-compatible extensions.")
+        Component(toolsProvider, "ToolsProvider", "Java component; ProcessProvider", "Executes a registered local tool from a YAML tool-call description.")
+        Component(noneProvider, "NoneProvider", "Java component; ProcessProvider", "No-op provider for disabled processing and tests.")
     }
 
     Boundary(capabilityRegistration, "Capability Registration") {
         Component(toolsLoader, "FunctionToolsLoader", "Java component", "Discovers FunctionTools implementations with ServiceLoader, filters supported applications, and registers tools, prompts, and resources.")
         Component(functionTools, "FunctionTools", "Java SPI", "Host extension point for local capability implementations.")
         Component(capabilityAnnotations, "Tool / Prompt / Resource annotations", "Java annotations", "Declares callable names, descriptions, parameters, roles, resource URIs, and application support.")
-        Component(typeConverter, "TypeConverter", "Java utility (process.provider)", "Maps Java types to provider schemas and converts JSON or YAML arguments.")
+        Component(typeConverter, "TypeConverter utilities", "Java utilities", "Maps Java types to provider schemas and converts JSON or YAML arguments; provider-specific utilities exist in both provider packages.")
         Component(toolLogger, "ToolLogger", "Java utility", "Logs local tool, prompt, and resource callback activity.")
     }
 
@@ -71,23 +72,26 @@ Rel(providerManager, toolsProvider, "Resolves and instantiates")
 Rel(providerManager, noneProvider, "Resolves and instantiates")
 
 Rel(adapter, processProvider, "Implements and delegates")
-Rel(baseProvider, processProvider, "Implements")
-Rel(openaiProvider, baseProvider, "Extends")
-Rel(anthropicProvider, baseProvider, "Extends")
-Rel(toolsProvider, baseProvider, "Extends")
+Rel(processBaseProvider, processProvider, "Implements")
+Rel(genaiBaseProvider, processProvider, "Implements")
+Rel(openaiProvider, genaiBaseProvider, "Extends")
+Rel(anthropicProvider, genaiBaseProvider, "Extends")
+Rel(toolsProvider, processBaseProvider, "Extends")
 Rel(codeMieProvider, adapter, "Extends")
 Rel(codeMieProvider, embeddingProvider, "Implements")
 Rel(openaiProvider, embeddingProvider, "Implements")
 Rel(noneProvider, processProvider, "Implements")
 
-Rel(baseProvider, configuration, "Reads provider, limits, web-search, and MCP settings")
+Rel(genaiBaseProvider, configuration, "Reads provider, limits, web-search, and MCP settings")
+Rel(processBaseProvider, configuration, "Reads provider settings")
 Rel(toolsLoader, functionTools, "Discovers implementations", "ServiceLoader")
 Rel(toolsLoader, processProvider, "Registers tools, prompts, and resources")
-Rel(baseProvider, functionTools, "Inspects and invokes local capabilities")
+Rel(genaiBaseProvider, functionTools, "Inspects and invokes local capabilities")
 Rel(functionTools, capabilityAnnotations, "Declares capabilities with")
-Rel(baseProvider, capabilityAnnotations, "Discovers annotated tools, prompts, and resources")
-Rel(baseProvider, typeConverter, "Builds schemas and converts arguments")
-Rel(baseProvider, toolLogger, "Logs callback activity")
+Rel(genaiBaseProvider, capabilityAnnotations, "Discovers annotated tools, prompts, and resources")
+Rel(genaiBaseProvider, typeConverter, "Builds schemas and converts arguments")
+Rel(processBaseProvider, typeConverter, "Converts tool arguments")
+Rel(genaiBaseProvider, toolLogger, "Logs callback activity")
 
 Rel(openaiProvider, openaiApi, "Calls Responses and Embeddings APIs", "OpenAI SDK / HTTPS")
 Rel(anthropicProvider, anthropicApi, "Calls Messages API", "Anthropic SDK / HTTPS")
@@ -97,10 +101,10 @@ Rel(openaiProvider, usage, "Records token usage")
 Rel(anthropicProvider, usage, "Records token usage")
 
 Rel(codeMieProvider, codeMieAuth, "Obtains OAuth 2.0 token", "HTTPS")
-Rel(openaiProvider, codeMieApi, "Calls gateway when configured for CodeMie delegation", "OpenAI SDK / HTTPS")
-Rel(anthropicProvider, codeMieApi, "Calls gateway when configured for CodeMie delegation", "Anthropic SDK / HTTPS")
-Rel(codeMieProvider, openaiProvider, "Delegates compatible models")
-Rel(codeMieProvider, anthropicProvider, "Delegates compatible models")
+Rel(openaiProvider, codeMieApi, "Calls gateway when configured for CodeMie", "OpenAI SDK / HTTPS")
+Rel(anthropicProvider, codeMieApi, "Calls gateway when configured for CodeMie", "Anthropic SDK / HTTPS")
+Rel(codeMieProvider, openaiProvider, "Delegates OpenAI-compatible models through an extension")
+Rel(codeMieProvider, anthropicProvider, "Delegates Claude-compatible models through an extension")
 
 SHOW_LEGEND()
 @enduml
