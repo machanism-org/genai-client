@@ -7,11 +7,10 @@
   <BODY>
     <H1>GenAI Client</H1>
     <P>
-      GenAI Client is a Java library designed for seamless integration with Generative AI
-      providers. It offers foundational prompt management and embedding capabilities, enabling
-      AI-powered features across Machai modules. The library simplifies interactions with AI
-      services, supporting advanced use cases such as semantic search, automated content
-      generation, and intelligent project assembly within the Machanism ecosystem.
+      GenAI Client is a Java library for integrating Machai applications with generative AI
+      providers through a consistent, provider-independent abstraction. It supports provider
+      resolution, prompt and instruction handling, tool and resource registration, optional
+      embedding generation, and token-usage tracking for AI-powered workflows.
     </P>
     <P>
       GenAI Client supports all types of project files, including source code, documentation,
@@ -22,37 +21,32 @@
 
     <H2>Architecture</H2>
     <P>
-      The provider package defines vendor-neutral contracts for conversational processing and
-      embeddings, together with reusable lifecycle, state, conversion, logging, and capability
-      registration infrastructure. Providers accept a model and configuration, collect
-      instructions and prompts, optionally register tools and resources, perform a request, and
-      can be cleared before an independent request. Implementations should be treated as
-      stateful and non-thread-safe unless they document otherwise.
+      The provider package separates conversational processing, defined by
+      {@code ProcessProvider}, from vector generation, defined by {@code EmbeddingProvider}.
+      Shared infrastructure provides configuration and project-directory context, reflective
+      capability registration, argument conversion, tool-error handling, and diagnostics.
+      Providers may retain conversation or registration state; lifecycle and clearing behavior
+      varies by implementation, so consult the concrete provider documentation before reusing an
+      instance. Do not share provider instances concurrently unless the implementation documents
+      that this is safe.
     </P>
     <P>
-      The contracts deliberately separate conversational processing from vector generation.
-      ProcessProviderAdapter supports delegation for concerns such as logging and retries, while
-      AbstractAIProvider supplies shared configuration, project-directory context, reflective
-      registration, tool-error handling, and backend capability hooks. NoneProvider is the
-      intentional no-op implementation; ToolsProvider provides a deterministic local dispatcher
-      that can interpret a YAML tool request and invoke a registered function.
+      {@code ProcessProviderAdapter} forwards calls to a delegate and can be extended for
+      application concerns such as logging, metrics, or request shaping. It does not itself
+      implement retries. {@code AbstractAIProvider} supplies reusable provider infrastructure,
+      while backend adapters translate requests and responses to their service APIs. The
+      {@code NoneProvider} is a no-op implementation; {@code ToolsProvider} dispatches a local
+      YAML-described request to a registered function without contacting a model service.
     </P>
     <P>
-      The implementation packages connect those contracts to backend SDKs and local workflows.
-      OpenAI and Anthropic adapters translate requests, execute registered tools, support their
-      backend-specific search and MCP features, and record response usage. CodeMie routes model
-      names to compatible backend adapters. The process-provider package also provides a disabled
-      provider and a deterministic YAML-driven tool provider.
-    </P>
-    <P>
-      The manager package resolves chat and embedding providers from provider-and-model
-      identifiers and records process-local input, cached-input, and output token usage. The
-      tools package supplies runtime annotations and metadata for tools, prompts, resources,
-      and parameters, along with service-based discovery, compatibility filtering, callable
-      callbacks, conversation roles, and structured exception types. FunctionToolsLoader discovers
-      capability bundles through the service-provider mechanism, SupportedFor filters them for an
-      application class, and the tool exception types distinguish structured results, execution
-      failures, and intentional task completion.
+      The GenAI provider package implements OpenAI and Anthropic integrations, including
+      backend-specific tool execution, web-search and MCP support, embeddings where supported,
+      and response-usage accounting. {@code CodeMieProvider} obtains OAuth tokens and routes
+      supported model families to the corresponding backend implementation. The manager package
+      constructs providers from provider-and-model identifiers and keeps process-local usage
+      records. The tools package describes capabilities, discovers service-provider bundles,
+      filters them for application compatibility, and defines callback and structured failure
+      contracts.
     </P>
 
     <P>
@@ -61,49 +55,54 @@
            style="max-width: 100%; height: auto;">
     </P>
     <P>
-      The class diagram shows the relationships among provider contracts, shared infrastructure,
-      manager, concrete backend adapters, usage records, and annotated function-tool types.
+      The class diagram shows relationships among provider contracts, shared infrastructure,
+      concrete backend and local providers, the provider manager and usage records, and annotated
+      function-tool capabilities.
     </P>
 
     <H2>Packages</H2>
     <dl>
       <dt><A HREF="org/machanism/machai/process/manager/package-summary.html">org.machanism.machai.process.manager</A></dt>
       <dd>
-        Resolves configured generative-AI and embedding providers from provider-and-model
-        identifiers and records process-local usage by model identifier. Its central types are
-        ProcessProviderManager, Usage, and UsageStatistics.
+        Resolves chat and embedding providers from provider-and-model identifiers using reflective
+        construction and a public no-argument constructor. It also provides immutable usage
+        records and an in-memory, process-local registry for input, cached-input, and output token
+        counts, with query and logging operations.
       </dd>
       <dt><A HREF="org/machanism/machai/process/provider/package-summary.html">org.machanism.machai.process.provider</A></dt>
       <dd>
-        Defines provider-neutral generation and embedding contracts, stateful provider
-        infrastructure, delegation, type conversion, reflective capability registration, and
-        logging for prompts, tools, resources, web search, and MCP configuration.
+        Defines provider-neutral process and embedding contracts, reusable lifecycle infrastructure,
+        delegation, type conversion, reflective capability registration, and logging. It includes
+        a no-op provider and a local YAML-driven tool dispatcher; provider lifecycle and state
+        semantics are implementation-specific.
       </dd>
       <dt><A HREF="org/machanism/machai/process/tools/package-summary.html">org.machanism.machai.process.tools</A></dt>
       <dd>
-        Provides runtime annotations and metadata for declaring Java tools, prompts, resources,
-        and parameters, together with service-based discovery, compatibility filtering,
-        callable-tool contracts, roles, and structured error types.
+        Defines runtime annotations and metadata for Java tools, prompts, resources, parameters, and
+        roles. Service-based discovery loads capability bundles, compatibility rules can restrict
+        them to application classes, and callback and exception types represent tool invocation
+        results and failures.
       </dd>
       <dt><A HREF="org/machanism/machai/genai/provider/package-summary.html">org.machanism.machai.genai.provider</A></dt>
       <dd>
-        Implements OpenAI and Anthropic integrations, CodeMie authentication and model-prefix
-        routing, backend-specific request translation, web search and MCP support, embeddings,
-        and response-usage accounting. These adapters connect provider contracts to remote model
-        APIs, resolve model-issued tool calls, and retain conversation state until cleared.
+        Implements OpenAI and Anthropic integrations and CodeMie authentication and model routing.
+        These adapters translate requests for remote APIs, invoke registered local tools, support
+        backend-specific search and MCP features, provide embeddings where available, and record
+        reported response usage.
       </dd>
     </dl>
 
     <H2>Using the API</H2>
     <P>
-      Start with the provider and tools package summaries to select a provider contract and
-      declare application capabilities. Use the manager package when a provider must be selected
-      dynamically from configuration. Concrete provider documentation describes backend-specific
-      credentials, endpoints, model options, supported capabilities, and request lifecycle
-      details. Register function-tool implementations when a model or local tool workflow needs
-      access to project capabilities, and call the provider's clear operation before beginning
-      an independent request on a reused instance. Use an EmbeddingProvider for vector
-      generation in semantic and similarity-based workflows.
+      Start with the provider and tools package summaries to select a provider contract and declare
+      application capabilities. Use the manager package to resolve a provider dynamically from a
+      provider-and-model identifier and configuration. Concrete provider documentation describes
+      backend-specific credentials, endpoints, model options, supported capabilities, and lifecycle
+      details. Publish {@code FunctionTools} implementations through the service-provider mechanism
+      when capabilities should be discovered automatically. Before beginning an independent request
+      on a reused provider, follow that implementation's clearing and state-management contract.
+      Use an {@code EmbeddingProvider} for vector generation in semantic and similarity-based
+      workflows.
     </P>
   </BODY>
 </HTML>
