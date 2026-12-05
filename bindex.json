@@ -115,7 +115,7 @@
       "name": "Execute accumulated conversational prompts",
       "package": "org.machanism.machai.process.provider",
       "signature": "public java.lang.String perform()",
-      "description": "ProcessProvider.perform executes accumulated instructions and prompts using the initialized concrete provider. OpenAI and Anthropic can invoke registered local tools and submit their outputs in follow-up requests. Clear conversation inputs before starting an independent task; for these cloud providers clear preserves registered tools, system instructions, web-search settings, and MCP settings. Tools:yaml instead interprets the final prompt as a local tool invocation, and None returns null.",
+      "description": "ProcessProvider.perform executes accumulated instructions and prompts using the initialized concrete provider. OpenAI and Anthropic can invoke registered local tools and submit their outputs in follow-up requests. Clear conversation inputs before starting an independent task; for these cloud providers clear preserves registered tools, system instructions, web-search settings, and MCP settings. Tools:yaml instead interprets the final prompt as a local tool invocation, and None returns null. OpenAIProvider reuses a single OpenAI client across requests and rebuilds it only when OPENAI_BASE_URL, OPENAI_API_KEY (for example a refreshed CodeMie access token) or GENAI_TIMEOUT changes. When the model requests an unregistered function, OpenAIProvider returns an error message to the model so that the conversation can continue instead of failing the follow-up request.",
       "examples": [
         {
           "snippet": "org.machanism.machai.process.provider.ProcessProvider provider = org.machanism.machai.process.manager.ProcessProviderManager.getProvider(\"OpenAI:gpt-4o-mini\", configurator);\nprovider.instructions(\"Summarize build failures without inventing missing details.\");\nprovider.prompt(\"Build failed: missing dependency org.example:widget:1.0. Suggest diagnostic steps.\");\njava.lang.String response = provider.perform();\njava.lang.System.out.println(response);\nprovider.clear();",
@@ -155,14 +155,14 @@
       "examples": [
         {
           "snippet": "WebSearchTool.type=default\nWebSearchTool.city=Prague\nWebSearchTool.country=CZ\nWebSearchTool.region=Prague",
-          "description": "Populate these properties in the same application Configurator as OPENAI_API_KEY before resolving OpenAI:gpt-4o-mini. Add a prompt requiring current information and call perform. Do not use OpenAIProvider.getToolNames after registering non-function native tool entries, because its current implementation assumes function entries."
+          "description": "Populate these properties in the same application Configurator as OPENAI_API_KEY before resolving OpenAI:gpt-4o-mini. Add a prompt requiring current information and call perform."
         }
       ]
     },
     {
       "name": "Register remote OpenAI MCP server tools",
       "package": "org.machanism.machai.genai.provider",
-      "signature": "protected void addMcpServer(java.lang.String name, java.lang.String url, java.lang.String authorization, java.lang.String description)",
+      "signature": "protected void addMcpServer(java.lang.String label, java.lang.String url, java.lang.String authorization, java.lang.String description)",
       "description": "OpenAIProvider's initialization hook maps MCP.name to serverLabel, MCP.url to serverUrl, and optionally supplies description and authorization unchanged. Configure MCP followed by MCP_1 and contiguous numbered groups; MCP and MCP_1 are always evaluated, while subsequent groups require the preceding numbered URL. A name triggers registration, but a valid URL is required by the backend. Applications configure these properties before initialization rather than directly calling this protected method.",
       "examples": [
         {

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -96,11 +97,13 @@ import com.openai.services.blocking.ModelService;
  * search user location.</li>
  * <li>{@code WebSearchTool.region} (optional): region value for the web search
  * user location.</li>
- * <li>{@code MCP.url}, {@code MCP.label}, {@code MCP.description},
- * {@code MCP.authorization} (optional): registers an MCP server tool.</li>
- * <li>{@code MCP_1.url}, {@code MCP_1.label}, {@code MCP_1.description},
+ * <li>{@code MCP.url}, {@code MCP.name}, {@code MCP.description},
+ * {@code MCP.authorization} (optional): registers an MCP server tool. A group
+ * is registered only when its {@code name} is set.</li>
+ * <li>{@code MCP_1.url}, {@code MCP_1.name}, {@code MCP_1.description},
  * {@code MCP_1.authorization} and similarly numbered groups (optional):
- * registers additional MCP server tools.</li>
+ * registers additional MCP server tools. Group {@code MCP_1} is always read;
+ * each later group is read only if the previous numbered group has a URL.</li>
  * </ul>
  */
 public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvider {
@@ -138,6 +141,18 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 	/** Accumulated request input items for the current conversation. */
 	final List<ResponseInputItem> inputs = new ArrayList<>();
 
+	/** Cached OpenAI client, reused while the connection settings stay the same. */
+	private OpenAIClient client;
+
+	/** Base URL the cached client was built with. */
+	private String clientBaseUrl;
+
+	/** API key the cached client was built with. */
+	private String clientApiKey;
+
+	/** Timeout in seconds the cached client was built with. */
+	private long clientTimeout;
+
 	/**
 	 * Adds the built-in OpenAI web search tool when configured.
 	 */
@@ -174,10 +189,10 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 	 * Adds one or more MCP server tools from configuration.
 	 */
 	@Override
-	protected void addMcpServer(String name, String url, String authorization, String description) {
+	protected void addMcpServer(String label, String url, String authorization, String description) {
 		com.openai.models.responses.Tool.Mcp.Builder builder = Tool.Mcp.builder();
 
-		builder.serverLabel(name);
+		builder.serverLabel(label);
 		builder.serverUrl(url);
 
 		if (description != null) {
@@ -280,7 +295,7 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 		}
 		Response response = getClient().responses().create(params);
 		if (logger.isDebugEnabled()) {
-			logger.debug("GenAI service response: {}", params);
+			logger.debug("GenAI service response: {}", response);
 		}
 
 		captureUsage(response.usage());
@@ -346,10 +361,13 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 		inputs.add(ResponseInputItem.ofFunctionCall(functionCall));
 
 		Object value = callFunction(functionCall);
-		if (value != null) {
-			inputs.add(ResponseInputItem.ofFunctionCallOutput(ResponseInputItem.FunctionCallOutput.builder()
-					.callId(functionCall.callId()).outputAsJson(value).build()));
-		} 
+		if (value == null) {
+			// Every function call must be answered with an output item, otherwise the
+			// follow-up request is rejected by the Responses API.
+			value = Boolean.TRUE;
+		}
+		inputs.add(ResponseInputItem.ofFunctionCallOutput(ResponseInputItem.FunctionCallOutput.builder()
+				.callId(functionCall.callId()).outputAsJson(value).build()));
 	}
 
 	/**
@@ -400,15 +418,13 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 			Optional<com.openai.models.responses.ResponseOutputText> maybeOutputText = content.outputText();
 			if (maybeOutputText.isPresent()) {
 				ResponseOutputText responseOutputText = maybeOutputText.get();
-				if (responseOutputText != null) {
-					try {
-						String candidate = responseOutputText.text();
-						if (StringUtils.isNotBlank(candidate)) {
-							return candidate;
-						}
-					} catch (Exception e) {
-						return null;
+				try {
+					String candidate = responseOutputText.text();
+					if (StringUtils.isNotBlank(candidate)) {
+						return candidate;
 					}
+				} catch (Exception e) {
+					return null;
 				}
 			}
 		}
@@ -448,17 +464,19 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 	 * and delegating to its handler.
 	 *
 	 * <p>
-	 * The handler is invoked with an {@code Object[]} of length 2:
+	 * The handler is invoked with the parsed JSON arguments as a Jackson
+	 * {@link JsonNode}, followed by the context objects: the configured
+	 * {@link #setProjectDir(File)} value and the provider configurator.
 	 * </p>
-	 * <ol>
-	 * <li>index {@code 0}: parsed JSON arguments as a Jackson {@link JsonNode}</li>
-	 * <li>index {@code 1}: the configured {@link #setProjectDir(File)} value</li>
-	 * </ol>
+	 * <p>
+	 * If no matching tool is registered, or the arguments cannot be parsed, an
+	 * error text is returned so that the model can recover conversationally.
+	 * </p>
 	 *
 	 * @param functionCall call details
-	 * @return result from function handler, or {@code null} if no matching tool is
-	 *         registered
-	 * @throws IllegalArgumentException if the tool call arguments cannot be parsed
+	 * @return result from function handler, an error message when the tool is
+	 *         unknown or its arguments cannot be parsed, or {@code null} if the
+	 *         handler returned {@code null}
 	 */
 	private Object callFunction(ResponseFunctionToolCall functionCall) {
 		Object result = null;
@@ -468,13 +486,20 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 			JsonNode params = new ObjectMapper().readTree(arguments);
 
 			File file = getProjectDir();
+			boolean found = false;
 			Set<Entry<Tool, ToolFunction>> entrySet = toolMap.entrySet();
 			for (Entry<Tool, ToolFunction> entry : entrySet) {
 				if (entry.getValue() != null
-						&& normalize(name).equals(normalize(normalize(entry.getKey().asFunction().name())))) {
+						&& normalize(name).equals(normalize(entry.getKey().asFunction().name()))) {
+					found = true;
 					result = safelyInvokeTool(name, entry.getValue(), params, file);
 					break;
 				}
+			}
+
+			if (!found) {
+				logger.warn("Unknown tool requested by the model: {}", name);
+				result = ERROR_TOOL_RESULT_PREFIX + ", Reason: unknown tool '" + name + "'";
 			}
 
 		} catch (JsonProcessingException e) {
@@ -496,29 +521,34 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 	/**
 	 * Returns the underlying OpenAI client.
 	 *
+	 * <p>
+	 * The client is created lazily and reused across requests. It is rebuilt (and
+	 * the previous instance closed) only when {@code OPENAI_BASE_URL},
+	 * {@code OPENAI_API_KEY} or {@code GENAI_TIMEOUT} changes in the configurator,
+	 * for example when an OAuth 2.0 access token is refreshed.
+	 * </p>
+	 *
 	 * @return OpenAI client
+	 * @throws IllegalArgumentException if the chat model name is blank
 	 */
-	public OpenAIClient getClient() {
+	public synchronized OpenAIClient getClient() {
 		Configurator config = getConfigurator();
 		String baseUrl = config.get(OPENAI_BASE_URL_NAME);
-		String privateKey = config.get(OPENAI_API_KEY);
+		String apiKey = config.get(OPENAI_API_KEY);
 		setTimeout(config.getLong("GENAI_TIMEOUT", 0L));
+		long timeoutSeconds = getTimeout();
 
-		OpenAIOkHttpClient.Builder clientBuilder = OpenAIOkHttpClient.builder();
-		clientBuilder.apiKey(privateKey);
-		if (baseUrl != null) {
-			clientBuilder.baseUrl(baseUrl);
+		if (client == null || !Objects.equals(baseUrl, clientBaseUrl) || !Objects.equals(apiKey, clientApiKey)
+				|| timeoutSeconds != clientTimeout) {
+			if (client != null) {
+				client.close();
+			}
+			client = buildClient(baseUrl, apiKey, timeoutSeconds);
+			clientBaseUrl = baseUrl;
+			clientApiKey = apiKey;
+			clientTimeout = timeoutSeconds;
 		}
-		if (getTimeout() != 0) {
-			Duration ofSeconds = Duration.ofSeconds(getTimeout());
-			Timeout timeout = Timeout.builder().request(ofSeconds).read(ofSeconds).write(ofSeconds)
-					.connect(ofSeconds).build();
-			clientBuilder.timeout(timeout);
-		}
 
-		clientBuilder.maxRetries(3);
-
-		OpenAIClient client = clientBuilder.build();
 		if (StringUtils.isBlank(getModel())) {
 			ModelService models = client.models();
 			List<String> items = models.list().items().stream().map(Model::id).collect(Collectors.toList());
@@ -526,6 +556,32 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 					"LLM Model name is required. Model list: " + StringUtils.join(items, ", "));
 		}
 		return client;
+	}
+
+	/**
+	 * Builds a new OpenAI client for the given connection settings.
+	 *
+	 * @param baseUrl        optional base URL of an OpenAI-compatible endpoint
+	 * @param apiKey         API key (or access token) used for authentication
+	 * @param timeoutSeconds request timeout in seconds; {@code 0} keeps the SDK
+	 *                       default timeouts
+	 * @return a new OpenAI client
+	 */
+	private OpenAIClient buildClient(String baseUrl, String apiKey, long timeoutSeconds) {
+		OpenAIOkHttpClient.Builder clientBuilder = OpenAIOkHttpClient.builder();
+		clientBuilder.apiKey(apiKey);
+		if (baseUrl != null) {
+			clientBuilder.baseUrl(baseUrl);
+		}
+		if (timeoutSeconds != 0) {
+			Duration ofSeconds = Duration.ofSeconds(timeoutSeconds);
+			Timeout timeout = Timeout.builder().request(ofSeconds).read(ofSeconds).write(ofSeconds)
+					.connect(ofSeconds).build();
+			clientBuilder.timeout(timeout);
+		}
+
+		clientBuilder.maxRetries(3);
+		return clientBuilder.build();
 	}
 
 	/**
@@ -558,7 +614,7 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 	 *
 	 * @param text       input to embed
 	 * @param dimensions number of dimensions requested from the embedding model
-	 * @return embedding as a list of {@code double} values, or {@code null} when
+	 * @return embedding as a list of {@code double} values, or an empty list when
 	 *         {@code text} is {@code null}
 	 */
 	@Override
@@ -582,8 +638,10 @@ public class OpenAIProvider extends AbstractAIProvider implements EmbeddingProvi
 	 */
 	@Override
 	public List<String> getToolNames() {
-		List<String> names = toolMap.keySet().stream().map(t -> t.asFunction().name()).collect(Collectors.toList());
-		return names;
+		return toolMap.keySet().stream()
+				.filter(Tool::isFunction)
+				.map(t -> t.asFunction().name())
+				.collect(Collectors.toList());
 	}
 
 }
