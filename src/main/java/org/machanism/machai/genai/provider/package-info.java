@@ -4,56 +4,59 @@
  * Provider integrations that connect Machai conversations to generative-AI
  * model services.
  *
- * <p>This package is the SDK-facing integration layer. Its providers translate
- * Machai prompts, instructions, configuration, and reflected tool metadata into
- * provider-specific requests; submit those requests; execute matching local
- * tool functions when a model asks for them; append tool results to the
- * conversation; and record reported token usage. The public provider contract
- * is {@link org.machanism.machai.process.provider.ProcessProvider}; providers
- * that generate vectors additionally implement
+ * <p>This package is the SDK-facing adapter layer for the provider contracts in
+ * {@link org.machanism.machai.process.provider}. Its implementations translate
+ * the conversation state and configured capabilities into backend-specific
+ * requests, submit those requests, handle returned model output, execute
+ * registered local functions when requested, and record reported token usage.
+ * Providers that can create vectors also implement
  * {@link org.machanism.machai.process.provider.EmbeddingProvider}.</p>
  *
  * <h2>Provider implementations</h2>
  * <ul>
- * <li>{@link OpenAIProvider} uses the OpenAI Responses API. It supports text
- * prompts, function tools, configured web search and MCP tools, follow-up
- * requests for tool calls, usage accounting, and embeddings. Its client uses
- * {@code OPENAI_API_KEY}, the optional {@code OPENAI_BASE_URL}, and the common
- * timeout and output-limit settings described in its class documentation.</li>
- * <li>{@link AnthropicProvider} uses the Anthropic Beta Messages API. It keeps
- * user and assistant messages, forwards MCP definitions, supports the
- * supported Anthropic web-search tool versions, invokes local tools, applies
- * cache control to the final local tool, and records input and output usage.</li>
- * <li>{@link CodeMieProvider} is a routing adapter. Model names with supported
- * OpenAI-compatible prefixes, including blank model names and embedding
- * prefixes, delegate to {@link OpenAIProvider}; {@code claude-*} names
- * delegate to {@link AnthropicProvider}. It obtains an OAuth 2.0 token using a
- * password grant for an e-mail username or client credentials otherwise, and
- * supports an {@code AUTH_URL} token-endpoint override.</li>
+ * <li>{@link OpenAIProvider} uses the OpenAI Responses API. It accumulates text
+ * inputs, builds requests with function tools and configured web-search or MCP
+ * tools, executes local function calls and sends follow-up requests, records
+ * response usage, and supports embeddings. Its client reads
+ * {@code OPENAI_API_KEY} and the optional {@code OPENAI_BASE_URL}; timeout,
+ * output-token, and tool-call limits are configurable as described in the
+ * class documentation.</li>
+ * <li>{@link AnthropicProvider} uses the Anthropic Beta Messages API. It
+ * accumulates user messages and assistant/tool conversation content, can
+ * forward MCP server definitions, supports web-search tool versions
+ * {@code 20250305} and {@code 20260209}, invokes registered local tools, and
+ * records input and output usage.</li>
+ * <li>{@link CodeMieProvider} routes requests to OpenAI-compatible or Anthropic
+ * implementations. Blank model names and supported prefixes such as
+ * {@code gpt-}, {@code gemini-}, and embedding-model prefixes use
+ * {@link OpenAIProvider}; {@code claude-} models use
+ * {@link AnthropicProvider}. It obtains OAuth 2.0 access tokens using a
+ * password grant when the configured username contains {@code @}, or client
+ * credentials otherwise. The token endpoint can be overridden with
+ * {@code AUTH_URL}.</li>
  * </ul>
  *
  * <h2>Shared infrastructure</h2>
  * <ul>
- * <li>{@link AbstractAIProvider} supplies common configuration, model and
+ * <li>{@link AbstractAIProvider} provides common configuration handling,
  * request limits, project-directory context, reflective registration of
- * annotated tools, prompts and resources, safe tool invocation, and MCP and
- * web-search configuration hooks.</li>
- * <li>{@link TypeConverter} converts reflected tool arguments from strings or
- * JSON into Java values and maps supported Java classes to schema type names.
- * It handles scalar values, files, lists, maps, and Jackson JSON nodes.</li>
- * <li>{@link ToolLogger} is the package-private execution logger. It emits
- * complete serialized payloads at debug level and abbreviated payloads at info
- * level, while recording tool failures with their project context.</li>
+ * methods annotated as tools, prompts, and resources, and safe local tool
+ * invocation. It also reads shared web-search and sequential MCP configuration
+ * groups and delegates backend-specific registration to subclass hooks.</li>
+ * <li>{@link TypeConverter} converts reflected tool arguments to Java values
+ * and maps Java classes to simplified schema type names. Its conversions cover
+ * scalar values, files, lists, maps, and Jackson JSON values.</li>
  * </ul>
  *
- * <h2>Lifecycle and conversation scope</h2>
+ * <h2>Conversation lifecycle</h2>
  * <p>Initialize a provider with a model and a configured
- * {@link org.machanism.macha.core.commons.configurator.Configurator}, add
- * prompts and any annotated tool definitions, then call
- * {@code perform()}. A provider may issue additional backend requests while it
+ * {@link org.machanism.macha.core.commons.configurator.Configurator}, then add
+ * prompts and any annotated tool, prompt, or resource definitions supported by
+ * the concrete provider. Call {@code perform()} to submit the accumulated
+ * conversation. A provider may make additional backend requests while it
  * resolves model tool calls. Conversation inputs and registered provider state
  * remain until {@link org.machanism.machai.process.provider.ProcessProvider#clear()}
- * is called, so an instance represents one conversation and must not be shared
+ * is called. Treat each instance as state for one conversation; do not share it
  * concurrently without external synchronization.</p>
  *
  * <pre>
@@ -65,12 +68,12 @@
  * provider.clear();
  * </pre>
  *
- * <p>Credentials, endpoint selection, timeouts, search, MCP servers, tool
- * execution, and output limits are backend-specific. Consult the class-level
- * documentation of the concrete provider selected for the accepted keys and
- * delegation behavior. Providers are service adapters rather than a general
- * purpose tool registry; deterministic host-side workflows belong in the
- * separate tools-provider implementation.</p>
+ * <p>Credentials, endpoint selection, timeout and output-limit settings, web
+ * search, MCP servers, and supported model capabilities differ by backend.
+ * Consult the class-level documentation for the selected provider for its
+ * accepted configuration and behavior. These classes are service adapters,
+ * not a general-purpose tool registry; deterministic host-side workflows belong
+ * in the separate tools-provider implementation.</p>
  *
  * @author Viktor Tovstyi
  * @since 1.2.0
