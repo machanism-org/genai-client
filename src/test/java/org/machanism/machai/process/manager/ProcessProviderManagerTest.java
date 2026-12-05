@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Collections;
 import java.util.List;
@@ -19,6 +20,39 @@ class ProcessProviderManagerTest {
     void returnsNullWhenProcessProviderNameIsBlank() {
         assertNull(ProcessProviderManager.getProvider(":model", null));
         assertNull(ProcessProviderManager.getProvider(null, null));
+    }
+
+    public static class ThrowingProcessProvider implements ProcessProvider {
+        public ThrowingProcessProvider() {
+            throw new IllegalStateException("construction failed");
+        }
+
+        @Override public void init(String model, Configurator conf) { }
+        @Override public void clear() { }
+        @Override public void prompt(String text) { }
+        @Override public void addTools(org.machanism.machai.process.tools.FunctionTools tools, String[] enabledTools) { }
+        @Override public String perform() { return null; }
+        @Override public void instructions(String instructions) { }
+        @Override public void setErrorHandling(boolean errorHandling) { }
+        @Override public List<String> getToolNames() { return Collections.emptyList(); }
+        @Override public void setProjectDir(java.io.File projectDir) { }
+        @Override public void addPrompts(org.machanism.machai.process.tools.FunctionTools tools) { }
+        @Override public void addResources(org.machanism.machai.process.tools.FunctionTools tools) { }
+    }
+
+    public static class ThrowingConstructorEmbeddingProvider implements EmbeddingProvider {
+        public ThrowingConstructorEmbeddingProvider() {
+            throw new IllegalStateException("construction failed");
+        }
+
+        @Override
+        public void init(String model, Configurator conf) {
+        }
+
+        @Override
+        public List<Double> embedding(String text, long dimensions) {
+            return Collections.emptyList();
+        }
     }
 
     @Test
@@ -39,6 +73,32 @@ class ProcessProviderManagerTest {
         assertEquals("Failed to initialize EmbeddingProvider provider '"
                 + PrivateConstructorEmbeddingProvider.class.getName()
                 + "': provider is not supported or an error occurred during initialization.",
+                exception.getMessage());
+    }
+
+    @Test
+    void unwrapsRuntimeFailureThrownByEmbeddingProviderConstructor() {
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> ProcessProviderManager.getEmbeddingProvider(
+                        ThrowingConstructorEmbeddingProvider.class.getName() + ":model", null));
+
+        assertEquals("construction failed", exception.getMessage());
+    }
+
+    @Test
+    void rejectsNonIdentifierProcessProviderNamesIncludingWhitespace() {
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> ProcessProviderManager.getProvider(" leading:model", null));
+
+        assertTrue(exception.getMessage().contains("Invalid provider name: ` leading`"));
+    }
+
+    @Test
+    void wrapsProcessProviderConstructorFailure() {
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> ProcessProviderManager.getProvider("ThrowingProcess:model", null));
+
+        assertEquals("Failed to initialize GenAI provider 'ThrowingProcess': provider is not supported or an error occurred during initialization.",
                 exception.getMessage());
     }
 
