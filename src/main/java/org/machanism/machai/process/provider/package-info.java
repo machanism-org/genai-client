@@ -1,87 +1,89 @@
 /* @guidance: >>> ${guidances}/package-info-javadoc.md */
 
 /**
- * Provider contracts, reusable lifecycle infrastructure, diagnostic utilities,
- * and local dispatch implementations for Machai process integrations.
+ * Provider contracts, shared lifecycle infrastructure, diagnostics, and local
+ * dispatch implementations for Machai process integrations.
  *
  * <p>
- * The package separates provider-facing orchestration from provider-specific
- * transport code. {@link ProcessProvider} defines the common lifecycle for
- * initialization, instructions, prompts, tool and resource registration,
- * execution, project-directory context, error handling, tool-name inspection,
- * and state clearing. Implementations may retain conversation or request state
- * between calls, so a caller should use {@link ProcessProvider#clear()} when
- * beginning an independent request and should not assume that every
- * implementation has the same execution semantics.
+ * The package separates the provider-facing lifecycle from provider-specific
+ * transport and model APIs. {@link ProcessProvider} defines operations for
+ * initialization, instructions, prompt submission, tool/prompt/resource
+ * registration, execution, project-directory context, tool-error handling,
+ * tool-name inspection, and clearing state. Implementations may retain request
+ * or conversation state between calls, and their execution and reset semantics
+ * can differ. Call {@link ProcessProvider#clear()} when beginning an independent
+ * request if the implementation uses retained state.
  * </p>
  *
- * <h2>Provider contracts and decorators</h2>
+ * <h2>Contracts and shared infrastructure</h2>
  * <ul>
  * <li>
- * {@link ProcessProvider} is the primary abstraction for conversational or
- * process-oriented providers. {@link EmbeddingProvider} is the separate
- * contract for providers that turn text into embedding vectors.
+ * {@link ProcessProvider} is the main contract for process-oriented or
+ * conversational providers. {@link EmbeddingProvider} is a separate contract
+ * for generating text embedding vectors.
  * </li>
  * <li>
- * {@link ProcessProviderAdapter} is a delegating implementation useful for
- * decorating a provider with application-level concerns such as logging,
- * metrics, retries, or request shaping. Set its delegate before forwarding
- * lifecycle calls; calling an adapter method before a delegate is configured
- * results in a {@link NullPointerException}.
+ * {@link ProcessProviderAdapter} forwards the provider contract to a configured
+ * delegate and can be subclassed to add application concerns such as logging,
+ * metrics, retries, or request shaping. Set the delegate before forwarding
+ * calls; otherwise, forwarding dereferences an unset delegate. Note that its
+ * current {@code addResources} implementation delegates to {@code addPrompts}
+ * rather than the delegate's resource-registration method.
  * </li>
  * <li>
- * {@link AbstractAIProvider} supplies shared state and reflection-based
- * registration for methods annotated with
- * {@link org.machanism.machai.process.tools.Tool},
+ * {@link AbstractAIProvider} centralizes shared configuration and request state,
+ * tool invocation/error handling, and reflection-based registration of methods
+ * annotated with {@link org.machanism.machai.process.tools.Tool},
  * {@link org.machanism.machai.process.tools.Prompt}, and
- * {@link org.machanism.machai.process.tools.Resource}. It also provides model,
- * configuration, project-directory, instruction, token-limit, and tool-error
- * handling state for concrete subclasses.
+ * {@link org.machanism.machai.process.tools.Resource}. Concrete subclasses
+ * provide provider-specific tool, prompt, resource, and model execution
+ * behavior.
  * </li>
  * </ul>
  *
  * <h2>Included implementations</h2>
  * <ul>
  * <li>
- * {@link NoneProvider} is an intentional no-op provider. It accepts lifecycle
- * input without retaining or processing it, returns {@code null} from
- * {@link NoneProvider#perform()}, and always reports an immutable empty tool
- * list. Initializing it with model {@code "log"} enables diagnostic INFO
- * messages for supported lifecycle calls; other model values disable those
- * messages. Prompt and resource registration remain silent.
+ * {@link NoneProvider} deliberately discards lifecycle input, performs no
+ * processing, returns {@code null} from {@link NoneProvider#perform()}, and
+ * reports an immutable empty tool-name list. Initializing it with model
+ * {@code "log"} enables INFO logging for initialization, prompt submission,
+ * instructions, tool registration, project-directory and error-handling
+ * changes, clearing, and execution. Prompt and resource registration are
+ * silent; other model values disable this diagnostic logging.
  * </li>
  * <li>
- * {@link ToolsProvider} is a lightweight local dispatcher. It stores prompts,
- * keeps registered tools in registration order, and, when initialized with
- * model {@code "yaml"}, parses the most recently submitted prompt as a YAML
- * mapping. The mapping must contain a {@code tool} name and may contain
- * {@code params}; the named function is invoked, with non-string results
- * serialized as JSON. A YAML execution requires at least one prompt and a
- * registered tool with the requested name. This provider is configured for
- * fail-fast tool errors rather than conversational error recovery. Register
- * annotated functions through
+ * {@link ToolsProvider} is a lightweight local tool dispatcher. It retains
+ * prompt text and registered tools in registration order. When initialized
+ * with model {@code "yaml"}, it parses the most recently submitted prompt as a
+ * YAML mapping containing a {@code tool} name and optionally {@code params},
+ * invokes the named tool, and serializes non-string results as JSON. Execution
+ * requires a submitted prompt and a registered tool with the requested name.
+ * Tool errors are configured to fail fast rather than be returned for
+ * conversational recovery. Register annotated functions through
  * {@link ProcessProvider#addTools(org.machanism.machai.process.tools.FunctionTools,
- * String[])} rather than calling the protected registration hook directly.
+ * String[])}; the protected registration hook is intended for subclass
+ * implementations. This implementation inherits the no-op
+ * {@link AbstractAIProvider#clear()} method, so clearing does not currently
+ * discard its retained prompts or registered tools.
  * </li>
  * </ul>
  *
  * <h2>Supporting utilities</h2>
  * <p>
- * {@link ToolLogger} records tool, prompt, and resource invocation details while
- * abbreviating payloads at INFO level and retaining complete payloads at DEBUG
- * level. {@link TypeConverter} converts reflected tool parameters from string
- * or JSON representations and maps Java parameter types to simplified schema
- * type names. {@link EmbeddingProvider} supplies the separate contract for
- * generating embedding vectors rather than conversational responses. These
- * utilities and contracts support provider infrastructure; they are not
- * provider-selection mechanisms.
+ * {@link ToolLogger} records tool, prompt, and resource invocation details,
+ * abbreviating payloads at INFO level and retaining full payloads at DEBUG
+ * level. {@link TypeConverter} converts reflected tool arguments from string or
+ * JSON representations and maps Java parameter classes to simplified schema
+ * type names. These utilities support provider infrastructure; they do not
+ * select or instantiate providers.
  * </p>
  *
  * <h2>Typical usage</h2>
  * <p>
- * The following example registers annotated host functions and dispatches a
- * YAML request. The YAML {@code tool} value must match a registered function
- * name; the {@code Configurator} setup is application-specific.
+ * Register annotated host functions and submit a YAML request to the local
+ * dispatcher. The YAML {@code tool} value must match a registered function
+ * name; configurator construction is application-specific.
  * </p>
  * <pre>
  * ProcessProvider provider = new ToolsProvider();
@@ -89,11 +91,10 @@
  * provider.addTools(functionTools, null);
  * provider.prompt("tool: summarize\nparams:\n  path: README.md");
  * String result = provider.perform();
- * provider.clear();
  * </pre>
  *
  * <p>
- * Use the no-op implementation when processing must be deliberately disabled:
+ * To deliberately disable processing, use the no-op implementation:
  * </p>
  * <pre>
  * ProcessProvider provider = new NoneProvider();

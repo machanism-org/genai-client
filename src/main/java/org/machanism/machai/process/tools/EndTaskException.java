@@ -31,6 +31,10 @@ public class EndTaskException extends ToolException {
 		super(message);
 	}
 
+	/**
+	 * Constructs an exception with the default message indicating that the
+	 * operation was cancelled by the user.
+	 */
 	public EndTaskException() {
 		super("Operation cancelled by user.");
 	}
