@@ -24,15 +24,15 @@ GenAI Client is a Java library designed for integrating Machai applications with
 
 The library is organized around the common `ProcessProvider` lifecycle contract and shared provider infrastructure. Applications can resolve a configured provider from identifiers such as `OpenAI:gpt-4o-mini`, attach prompts, system instructions, tools, resources, web-search support, or MCP servers, and execute requests without depending directly on vendor-specific SDK details. Token usage is captured in immutable usage records and can be aggregated per model for reporting and diagnostics.
 
-`ProcessProviderManager` resolves `Provider:Model` identifiers by reflection, initializes public no-argument provider implementations with a `Configurator`, and separately resolves embedding providers. `Usage` records input, cached-input, and output token counts, while `UsageStatistics` keeps in-memory records keyed by the exact model identifier and exposes model-specific or aggregate reporting. Provider instances retain their conversation and registration state until `clear()` is called and should not be shared concurrently without external synchronization.
+`ProcessProviderManager` resolves `Provider:Model` identifiers by reflection, initializes public no-argument provider implementations with a `Configurator`, and separately resolves embedding providers. `Usage` records input, cached-input, and output token counts, while `UsageStatistics` keeps in-memory records keyed by the exact model identifier and exposes model-specific or aggregate reporting. OpenAI and Anthropic providers' `clear()` methods remove accumulated conversation inputs while preserving registered tools, system instructions, and web-search and MCP settings; lifecycle behavior differs for local providers. Provider instances contain mutable state and should not be shared concurrently without external synchronization.
 
-GenAI Client also includes a lightweight tool metadata layer. Java methods annotated as tools, prompts, or resources can be discovered through `ServiceLoader`, described with parameter metadata, filtered for supported application classes, and registered with providers as AI-callable functions or resource callbacks. This enables semantic search, automated content generation, intelligent project assembly, structured tool execution, local tool orchestration, and provider-independent prompt workflows.
+GenAI Client also includes a lightweight tool metadata layer. `FunctionToolsLoader` discovers `FunctionTools` bundles through `ServiceLoader`, filters them for supported application classes, and registers annotated tools, prompts, and resources with providers. Parameter metadata describes callable inputs, while `ToolFunction` provides a provider-neutral callback for direct JSON-based invocation. Applications can use these capabilities for semantic retrieval workflows, content generation, project automation, structured tool execution, and local orchestration. `ProcessProviderAdapter` supports application-level decoration such as logging or metrics; it does not add retries.
 
 The `org.machanism.machai.process.tools` package provides provider-neutral callback and failure contracts. `ToolFunction` supports programmatic JSON-based invocation, `ParamDescriptor` represents programmatic parameter metadata, and `ErrorResultException`, `ToolExecutionException`, and `SpecialException` distinguish structured results, checked tool failures, and intentional task completion.
 
 ## Project Structure
 
-A host application requests a configured `Provider:Model` implementation from `ProcessProviderManager`, then uses the common `ProcessProvider` contract to submit prompts, register local capabilities, execute requests, and, where supported, generate embeddings. Shared provider infrastructure handles configuration, local callback discovery and invocation, web-search and MCP setup, argument conversion, and error handling.
+A host application supplies configuration and requests a configured `Provider:Model` implementation from `ProcessProviderManager`, then uses the common `ProcessProvider` contract to submit prompts, register local capabilities, execute requests, and, where supported, generate embeddings. `ProcessProviderAdapter` can decorate a delegate for application-level concerns such as logging or metrics. Shared provider infrastructure handles configuration, local callback discovery and invocation, web-search and MCP setup, argument conversion, and error handling; `FunctionToolsLoader` discovers capability bundles through `ServiceLoader` and registers supported tools, prompts, and resources. The component relationships are organized around provider contracts, concrete provider implementations, capability registration, and provider selection and usage; no diagram image is included because the referenced image asset is absent from the repository.
 
 Concrete provider components integrate OpenAI-compatible Responses and Embeddings APIs, Anthropic Messages APIs, and CodeMie delegation. The CodeMie component obtains an OAuth 2.0 access token and routes supported model families to the appropriate compatible provider. Local YAML-described callbacks and a safe no-op provider support host-side execution and disabled environments without an external model request.
 
@@ -86,7 +86,7 @@ ProcessProvider provider = ProcessProviderManager.getProvider("OpenAI:gpt-4o-min
 // Add prompts, instructions, tools, or resources as required, then execute the request.
 ```
 
-Register compatible Java tools, prompts, and resources when the request requires local capabilities; providers expose them to the model as supported functions or resource callbacks. The Tools provider instead accepts a YAML descriptor containing a `tool` name and optional `params`.
+Register compatible Java tools, prompts, and resources when the request requires local capabilities; publish `FunctionTools` implementations in `META-INF/services/org.machanism.machai.process.tools.FunctionTools` and apply the loader after initializing the provider. Set project-directory context when your callbacks need it, and validate and authorize operations inside application-provided tools. OpenAI and Anthropic retain registered capabilities when `clear()` removes accumulated conversation inputs; consult the concrete provider lifecycle for other providers. The Tools provider instead accepts a YAML descriptor containing a `tool` name and optional `params`, executes the registered host callback locally, and does not make an external model request.
 
 ### Common configuration
 
@@ -107,7 +107,7 @@ Register compatible Java tools, prompts, and resources when the request requires
 | `MCP.authorization` | Optional authorization value for an MCP server. | Not set |
 | `MCP.description` | Optional MCP server description. | Not set |
 | `GENAI_USERNAME` / `GENAI_PASSWORD` | CodeMie credentials for password-grant or client-credentials authentication. | Provider-specific |
-| `AUTH_URL` | CodeMie token-endpoint override. | CodeMie default endpoint |
+| `AUTH_URL` | CodeMie OpenID Connect token-endpoint override. | `https://auth.codemie.lab.epam.com/realms/codemie-prod/protocol/openid-connect/token` |
 
 ## Resources
 
