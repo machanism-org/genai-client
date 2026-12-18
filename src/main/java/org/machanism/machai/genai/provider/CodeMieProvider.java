@@ -162,9 +162,8 @@ public class CodeMieProvider extends ProcessProviderAdapter implements Embedding
 	public static final String BASE_URL = "https://codemie.lab.epam.com/code-assistant-api";
 
 	/** Model prefixes delegated to the OpenAI-compatible provider. */
-	private static final String[] OPENAI_COMPATIBLE_MODELS_PREFIXES = { "gpt-", "gemini-", "text-embedding-",
-			"codemie-text-embedding-",
-			"amazon.titan-embed-text-" };
+	private static final String[] OPENAI_COMPATIBLE_MODELS_PREFIXES = { "gpt-", "gemini-", "grok-", "text-embedding-",
+			"codemie-text-embedding-", "amazon.titan-embed-text-" };
 
 	/** Model prefixes delegated to the Anthropic-compatible provider. */
 	private static final String[] CLAUDE_COMPATIBLE_MODELS_PREFIXES = { "claude-" };
